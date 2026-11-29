@@ -19,6 +19,7 @@ type BuildOptions struct {
 	DerivedData   string
 	Team          string // DEVELOPMENT_TEAM; optional
 	Quiet         bool
+	Clean         bool     // run xcodebuild's clean action before build
 	ExtraArgs     []string // passed to xcodebuild unchanged, after runway's own
 }
 
@@ -36,7 +37,11 @@ func (o BuildOptions) settingsArgs() []string {
 
 // BuildArgs returns the xcodebuild arguments for a build.
 func BuildArgs(o BuildOptions) []string {
-	args := append([]string{"build"}, o.settingsArgs()...)
+	args := []string{"build"}
+	if o.Clean {
+		args = []string{"clean", "build"}
+	}
+	args = append(args, o.settingsArgs()...)
 	args = append(args, "-allowProvisioningUpdates")
 	if o.Quiet {
 		args = append(args, "-quiet")

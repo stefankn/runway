@@ -54,6 +54,7 @@ func newRunCommand(opts *options) *cobra.Command {
 		pf                                  projectFlags
 		df                                  destFlags
 		noBuild, headless, raw, quiet, logs bool
+		clean                               bool
 		env                                 []string
 		timeout                             time.Duration
 		until                               string
@@ -91,6 +92,9 @@ exits with an error: the app's status, or else 1.`,
   runway run --sim --headless --until 'Loaded \d+ items' --timeout 60s`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if clean && noBuild {
+				return errors.New("--clean and --no-build can't be used together")
+			}
 			if timeout < 0 {
 				return fmt.Errorf("invalid --timeout %s: must not be negative", timeout)
 			}
@@ -128,6 +132,7 @@ exits with an error: the app's status, or else 1.`,
 			}
 
 			bo := t.buildOptions(quiet)
+			bo.Clean = clean
 			if noBuild {
 				if s.app, err = t.client.AppProduct(ctx, bo); err != nil {
 					return err
@@ -159,6 +164,7 @@ exits with an error: the app's status, or else 1.`,
 	f.BoolVar(&noBuild, "no-build", false, "launch the last build without building first")
 	f.BoolVar(&headless, "headless", false, "don't bring the simulator window (DeviceHub) to the front (simulators only)")
 	f.StringArrayVar(&env, "env", nil, "set an environment variable for the app (KEY=VALUE, repeatable)")
+	f.BoolVar(&clean, "clean", false, "clean the build products first and rebuild everything")
 	f.BoolVar(&raw, "raw", false, "show xcodebuild's output without xcbeautify")
 	f.BoolVar(&quiet, "quiet", false, "only show build errors and the app's output")
 	f.BoolVar(&logs, "logs", false, "also show the app's unified log (Logger, os_log)")

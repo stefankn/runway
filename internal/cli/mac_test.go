@@ -21,6 +21,8 @@ import (
 type macApp struct {
 	launch  xcode.FakeResult
 	running bool // a copy is running before `run`
+	// registerErr is the result of lsregister after a build.
+	registerErr error
 
 	mu       sync.Mutex
 	exe      string // the executable's path, once known
@@ -58,6 +60,8 @@ func macFake(t *testing.T, dir string, app *macApp) (*xcode.FakeRunner, string) 
 			return xcode.FakeResult{Stdout: []byte(settings)}, true
 		case strings.HasPrefix(line, "xcodebuild build"):
 			return buildOK, true
+		case strings.HasSuffix(c.Name, "/lsregister") && slices.Equal(c.Args, []string{"-f", filepath.Join(products, "ActorTest.app")}):
+			return xcode.FakeResult{Err: app.registerErr}, true
 		case c.Name == "pgrep" && slices.Equal(c.Args, []string{"-f", appPattern}):
 			if app.running {
 				return xcode.FakeResult{Stdout: []byte("777\n")}, true
@@ -76,12 +80,16 @@ func macFake(t *testing.T, dir string, app *macApp) (*xcode.FakeRunner, string) 
 	return f, app.exe
 }
 
-// macFlow is flow(f, 3) with pgrep's long pattern left out.
+// macFlow is flow(f, 3) with pgrep's long pattern and lsregister's paths
+// left out.
 func macFlow(f *xcode.FakeRunner) []string {
 	got := flow(f, 3)
 	for i, l := range got {
-		if strings.HasPrefix(l, "pgrep -f ") {
+		switch {
+		case strings.HasPrefix(l, "pgrep -f "):
 			got[i] = "pgrep -f"
+		case strings.Contains(l, "/lsregister -f "):
+			got[i] = "lsregister -f"
 		}
 	}
 	return got
@@ -106,6 +114,7 @@ func TestRunMacFlow(t *testing.T) {
 		"system_profiler -json SPHardwareDataType",
 		"xcodebuild build -project",
 		"xcodebuild -showBuildSettings -json",
+		"lsregister -f",
 		"pgrep -f",
 		exe + " -flag two words",
 	}
@@ -309,6 +318,47 @@ func TestBuildMac(t *testing.T) {
 	_, _, err = runOpts(t, &options{workDir: dir, testRunner: f}, "build", "--mac", "ipad")
 	if err == nil || !strings.Contains(err.Error(), `invalid --mac value "ipad"`) {
 		t.Errorf("--mac ipad: err = %v", err)
+	}
+}
+
+func TestBuildMacRefreshesApp(t *testing.T) {
+	dir := macRunSetup(t)
+	f, exe := macFake(t, dir, &macApp{})
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(exe)))
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(bundle, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, err := runOpts(t, &options{workDir: dir, testRunner: f}, "build", "--mac"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	args := commandArgs(t, f, "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
+	if !slices.Equal(args, []string{"-f", bundle}) {
+		t.Errorf("lsregister args = %q", args)
+	}
+	if fi, err := os.Stat(bundle); err != nil || !fi.ModTime().After(old) {
+		t.Errorf("bundle modification date wasn't updated: %v", err)
+	}
+}
+
+func TestBuildMacRefreshFailureIsNotFatal(t *testing.T) {
+	dir := macRunSetup(t)
+	app := &macApp{registerErr: errors.New("lsregister failed")}
+	f, _ := macFake(t, dir, app)
+	_, errOut, err := runOpts(t, &options{workDir: dir, testRunner: f}, "build", "--mac")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if strings.Contains(errOut, "warning:") {
+		t.Errorf("warning shown without --verbose: %q", errOut)
+	}
+	f, _ = macFake(t, dir, app)
+	_, errOut, err = runOpts(t, &options{workDir: dir, testRunner: f}, "-v", "build", "--mac")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if !strings.Contains(errOut, "warning: registering the app with LaunchServices: lsregister failed") {
+		t.Errorf("stderr = %q", errOut)
 	}
 }
 

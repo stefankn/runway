@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// lsregister is LaunchServices' registration tool. It isn't on PATH.
+const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 // MacName is how runway (like Xcode) names the Mac it runs on.
 const MacName = "My Mac"
@@ -95,6 +100,25 @@ func (c *Client) MacLaunch(ctx context.Context, app AppProduct, args, env []stri
 		return nil, fmt.Errorf("launching app: %w", err)
 	}
 	return p, nil
+}
+
+// RefreshMacApp makes macOS re-read a freshly built Mac app bundle. An
+// incremental build rewrites the files inside the .app but leaves the bundle
+// directory's modification date alone, and LaunchServices and the icon cache
+// key their records on that date. A bundle first built before it had an icon
+// then keeps the generic icon in the Dock and Finder. RefreshMacApp sets the
+// bundle's modification date to now (as `touch` would) and runs
+// `lsregister -f`, which updates the registration even if the date is
+// unchanged.
+func (c *Client) RefreshMacApp(ctx context.Context, appPath string) error {
+	now := time.Now()
+	if err := os.Chtimes(appPath, now, now); err != nil {
+		return fmt.Errorf("updating the app's modification date: %w", err)
+	}
+	if _, err := c.r.Output(ctx, Cmd{Name: lsregister, Args: []string{"-f", appPath}}); err != nil {
+		return fmt.Errorf("registering the app with LaunchServices: %w", err)
+	}
+	return nil
 }
 
 // MacAppPIDs returns the PIDs of running copies of the Mac app whose

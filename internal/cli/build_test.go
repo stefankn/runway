@@ -26,7 +26,7 @@ func buildFake(t *testing.T, buildResult xcode.FakeResult) *xcode.FakeRunner {
 		switch {
 		case c.Name == "xcbeautify":
 			return xcode.FakeResult{EchoStdin: true}, true
-		case strings.HasPrefix(line, "xcodebuild build "):
+		case strings.HasPrefix(line, "xcodebuild build "), strings.HasPrefix(line, "xcodebuild clean build "):
 			return buildResult, true
 		}
 		for prefix, out := range answers {
@@ -234,5 +234,16 @@ func TestBuildFailureHints(t *testing.T) {
 	}
 	if strings.Contains(out, "Build succeeded") {
 		t.Error("success summary printed after a failure")
+	}
+}
+
+func TestBuildClean(t *testing.T) {
+	f := buildFake(t, buildOK)
+	if _, errOut, err := runBuild(t, f, "--sim", "--clean"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	args := commandArgs(t, f, "xcodebuild clean build")
+	if argAfter(args, "-derivedDataPath") == "" {
+		t.Errorf("clean build args = %q", args)
 	}
 }

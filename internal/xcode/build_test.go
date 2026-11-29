@@ -41,6 +41,15 @@ func TestBuildArgs(t *testing.T) {
 	}
 }
 
+func TestBuildArgsClean(t *testing.T) {
+	o := testBuild
+	o.Clean = true
+	got := BuildArgs(o)
+	if !reflect.DeepEqual(got[:3], []string{"clean", "build", "-workspace"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestBuildRaw(t *testing.T) {
 	f := &FakeRunner{Default: FakeResult{Stdout: []byte("** BUILD SUCCEEDED **\n")}}
 	var out, tap bytes.Buffer

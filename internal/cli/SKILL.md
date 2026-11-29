@@ -20,7 +20,7 @@ runway build --sim --quiet
 runway build --mac --quiet    # a macOS app
 ```
 
-`--quiet` shows only errors and the result. On success, runway prints the app path and bundle ID. On failure, it exits non-zero with Xcode's error, followed by a `hint:` line for known problems (signing, Developer Mode, missing destination). Read the hint, but fix the cause Xcode reports.
+`--quiet` shows only errors and the result. `--clean` (on `build` and `run`) cleans the build products first, for a full rebuild when an incremental build looks stale. On success, runway prints the app path and bundle ID. On failure, it exits non-zero with Xcode's error, followed by a `hint:` line for known problems (signing, Developer Mode, missing destination). Read the hint, but fix the cause Xcode reports.
 
 ## Run
 

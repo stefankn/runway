@@ -3,8 +3,11 @@ package xcode
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestParseThisMac(t *testing.T) {
@@ -86,6 +89,33 @@ func TestMacLaunch(t *testing.T) {
 	}
 	if out.String() != "hello\n" {
 		t.Errorf("stdout = %q", out.String())
+	}
+}
+
+func TestRefreshMacApp(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "My App.app")
+	if err := os.Mkdir(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(app, old, old); err != nil {
+		t.Fatal(err)
+	}
+	f := &FakeRunner{}
+	if err := New(f).RefreshMacApp(context.Background(), app); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{lsregister, "-f", app}
+	if c := f.Calls(); len(c) != 1 || !slices.Equal(append([]string{c[0].Name}, c[0].Args...), want) {
+		t.Errorf("calls = %v, want %q", c, want)
+	}
+	if fi, err := os.Stat(app); err != nil || !fi.ModTime().After(old) {
+		t.Errorf("modification date wasn't updated: %v", err)
+	}
+
+	f = &FakeRunner{}
+	if err := New(f).RefreshMacApp(context.Background(), filepath.Join(t.TempDir(), "Missing.app")); err == nil || len(f.Calls()) != 0 {
+		t.Errorf("missing bundle: err = %v, calls = %v", err, f.Calls())
 	}
 }
 

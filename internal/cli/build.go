@@ -16,6 +16,7 @@ func newBuildCommand(opts *options) *cobra.Command {
 		pf         projectFlags
 		df         destFlags
 		raw, quiet bool
+		clean      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "build [flags] [-- xcodebuild arguments]",
@@ -23,12 +24,15 @@ func newBuildCommand(opts *options) *cobra.Command {
 		Long: `Build the app with xcodebuild, streaming its output. If xcbeautify is installed,
 the output is piped through it (use --raw to see xcodebuild's own output).
 
+With --clean, xcodebuild's clean action runs first, so everything is rebuilt.
+
 Everything after -- is passed to xcodebuild unchanged.`,
 		Example: `  runway build --sim
   runway build --sim "iPhone 18 Pro"
   runway build --device --team ABCDE12345
   runway build --mac
-  runway build ---showBuildTimingSummary`,
+  runway build --mac --clean
+  runway build -- -showBuildTimingSummary`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := opts.resolveTarget(cmd, args, &pf, &df)
@@ -36,6 +40,7 @@ Everything after -- is passed to xcodebuild unchanged.`,
 				return err
 			}
 			bo := t.buildOptions(quiet)
+			bo.Clean = clean
 			bo.ExtraArgs = argsAfterDash(cmd, args)
 			app, err := opts.buildApp(cmd, t, bo, raw)
 			if err != nil {
@@ -49,6 +54,7 @@ Everything after -- is passed to xcodebuild unchanged.`,
 	df.register(cmd)
 	cmd.Flags().BoolVar(&raw, "raw", false, "show xcodebuild's output without xcbeautify")
 	cmd.Flags().BoolVar(&quiet, "quiet", false, "only show errors and the result")
+	cmd.Flags().BoolVar(&clean, "clean", false, "clean the build products first and rebuild everything")
 	return cmd
 }
 
@@ -136,5 +142,16 @@ func (o *options) buildApp(cmd *cobra.Command, t target, bo xcode.BuildOptions, 
 	if !beautify || bo.Quiet {
 		fmt.Fprintln(stdout, outSt.Green("Build succeeded"))
 	}
-	return t.client.AppProduct(ctx, bo)
+	app, err := t.client.AppProduct(ctx, bo)
+	if err != nil {
+		return xcode.AppProduct{}, err
+	}
+	// Mac apps (also Mac Catalyst): make the Dock and Finder pick up a
+	// changed icon or Info.plist. A failure here doesn't fail the build.
+	if app.Platform == "macosx" {
+		if err := t.client.RefreshMacApp(ctx, app.Path); err != nil && o.verbose {
+			fmt.Fprintln(stderr, errSt.Yellow("warning: ")+err.Error())
+		}
+	}
+	return app, nil
 }

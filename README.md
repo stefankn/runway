@@ -126,10 +126,13 @@ Physical devices can't stream their log to the command line. For live messages f
 runway build --sim
 runway build --device --team ABCDE12345
 runway build --mac
+runway build --mac --clean                    # clean the build products first, rebuild everything
 runway build -- -showBuildTimingSummary       # arguments after -- go to xcodebuild
 ```
 
-When the build succeeds, runway prints the app path and bundle ID. Use `--raw` to skip xcbeautify, or `--quiet` to see only errors and the result. For common failures, such as signing, Developer Mode or a missing destination, runway prints a hint after Xcode's own error.
+When the build succeeds, runway prints the app path and bundle ID. Use `--raw` to skip xcbeautify, or `--quiet` to see only errors and the result. `--clean` (also on `run`) runs xcodebuild's clean action before the build.
+
+After a Mac build (native or Mac Catalyst), runway updates the app bundle's modification date and re-registers it with LaunchServices (`lsregister -f`). Without that, a changed app icon or Info.plist can go unnoticed: an incremental build leaves the `.app` folder's date alone, so the Dock and Finder keep showing what they cached for the first build, such as the generic icon if the app had no icon then. For common failures, such as signing, Developer Mode or a missing destination, runway prints a hint after Xcode's own error.
 
 ### screenshot
 
@@ -163,12 +166,12 @@ runway clean --yes              # delete without asking, e.g. in a script
 Simulator runtimes take 4 to 8 GB each, and simulators a few GB more. `clean` lists what it would delete, with each item's size, when it was last used and why it can go, and asks before it deletes anything:
 
 ```
-KIND     NAME                              SIZE    LAST USED   REASON
-runtime  iOS 27.0 (24A434)                 8.1 GB  2026-09-23  replaced by iOS 27.2
-runtime  iOS 27.2 (24B91016s, iPhone19-4)  8.3 GB  never       device-specific, never used
-runtime  tvOS 27.0 (24J360)                3.7 GB  2026-10-26  replaced by tvOS 27.2
+KIND       NAME                            SIZE    LAST USED   REASON
+runtime    iOS 27.0 (24A1234)              8.0 GB  2026-08-01  replaced by iOS 27.2
+runtime    iOS 27.2 (24B5678, iPhone19-4)  8.0 GB  never       device-specific, never used
+simulator  iPad Pro 11-inch (M5)           1.2 GB  2026-05-14  not used for 90 days
 
-Total: 20 GB in 3 runtimes
+Total: 17 GB in 2 runtimes and 1 simulator
 ```
 
 It deletes simulators that are unavailable because their runtime is gone, simulators not used for `--older-than`, runtimes replaced by a newer version or build, device-specific runtimes not used for `--older-than`, and unusable runtimes. Never-used simulators only go together with their runtime, so the default simulators Xcode creates stay.

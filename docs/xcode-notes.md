@@ -133,20 +133,19 @@ Checked 2026-11-29 with Xcode 27.2 (fixtures in `testdata/simctl/`:
   runtime identifier; `0001-01-01T00:00:00Z` means never used.
 - `simctl runtime match list -j`, keyed by SDK (`iphoneos27.2`, …), gives
   `chosenRuntimeBuild`, the runtime build Xcode uses for that SDK. It isn't
-  always installed: tvOS chose `24K122` while the installed tvOS 27.2 image is
-  `24K150`. runway therefore also protects the newest general-purpose runtime
-  of each platform.
+  always installed: the chosen build can differ from the build of the
+  installed image for the same version. runway therefore also protects the
+  newest general-purpose runtime of each platform.
 - Device-specific runtimes have a suffix after the version, e.g.
-  `com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4` (8.3 GB, supporting
-  one device type). `list runtimes` names it just "iOS 27.2".
+  `com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4` (several GB,
+  supporting one device type). `list runtimes` names it just "iOS 27.2".
 - `simctl runtime delete <image UUID>` shuts down booted simulators on the
   runtime first. `--dry-run` prints e.g. `Would delete P: <UUID> iOS (27.0 -
   24A434) (Ready)` and exits 0, without sudo. `--notUsedSinceDays`,
   `--unusable` and `--outdated` exist, but runway picks images itself so the
-  list it shows is exactly what it deletes. A real `runway clean`
-  (2026-11-29) deleted three runtime images (iOS 27.0, tvOS 27.0 and the
-  device-specific iOS 27.2 one) as the normal user, without sudo, and left
-  the protected iOS 27.2 and tvOS 27.2 images in place.
+  list it shows is exactly what it deletes. Deleting runtime images works as
+  the normal user, without sudo (checked 2026-11-29 with `runway clean`, which
+  left the protected images in place).
 - `simctl delete <udid>…` deletes several simulators in one call.
 
 ## Simulator boot
@@ -225,7 +224,7 @@ Checked 2026-11-08 on an iOS 27.2 simulator:
 - `log show` has no `--level`: it takes `--info` and `--debug` flags instead.
 - When interrupted, `log stream --style ndjson` prints a final summary line,
   `{"count":30,"finished":1}`, which is not a log event.
-- Verified 2026-11-08 outside the sandbox with the sample app: `runway logs`
+- Verified 2026-11-08 outside a sandboxed environment with the sample app: `runway logs`
   and `runway run --sim --logs` stop their `log` process on Ctrl-C and when
   the app exits by itself (`pgrep -fl "^log stream"` finds nothing afterwards).
 
@@ -236,8 +235,8 @@ built natively and with Mac Catalyst.
 
 - `system_profiler -json SPHardwareDataType SPSoftwareDataType` writes JSON
   to stdout. runway reads `SPHardwareDataType[0].provisioning_UDID`,
-  `machine_name` ("MacBook Pro"), `machine_model` (fallback) and
-  `SPSoftwareDataType[0].os_version` ("macOS 27.2.1 (26B131)"). The fixture
+  `machine_name` (the model name), `machine_model` (fallback) and
+  `SPSoftwareDataType[0].os_version` ("macOS <version> (<build>)"). The fixture
   `testdata/system_profiler/hardware-software.json` is scrubbed of the
   serial number, UUIDs and names.
 - `provisioning_UDID` is the `id` that `xcodebuild -showdestinations` lists
@@ -265,8 +264,8 @@ built natively and with Mac Catalyst.
   lines arrive as they are printed (checked with a Foundation command-line
   binary). runway sets it in `MacLaunch` and needs no pty.
 
-Checked 2026-11-29 outside a sandbox with the sample app, native and Mac
-Catalyst (an app can't be launched from inside one:
+Checked 2026-11-29 with the sample app, native and Mac Catalyst, outside a
+sandboxed environment (an app can't be launched from inside one:
 `sandbox_extension_issue_file_to_process … Operation not permitted`, and
 `log` refuses with "Cannot run while sandboxed"):
 
@@ -279,6 +278,32 @@ Catalyst (an app can't be launched from inside one:
 - [x] Host `log stream --style ndjson --predicate …` and `log show --last`
   work without root, and `pgrep -f '^log stream .*runway-<marker>'` finds the
   host `log` process.
+
+### Stale icon after an incremental Mac build
+
+Checked 2026-11-29 on macOS 27.2.1 with Xcode 27.2. A Mac app's
+derived-data bundle first built without an icon kept the generic icon in the
+Dock after an icon (an Icon Composer `AppIcon.icon`) was added, while Xcode's
+own derived-data copy, first built after the icon was added, showed it. The
+stale bundle's `Contents/Resources` had `AppIcon.icns` and `Assets.car`, and
+its Info.plist had `CFBundleIconName`, but the `.app` directory's
+modification date was still that of its first build: incremental
+`xcodebuild build` rewrites the files inside it without touching the bundle
+directory. `lsregister -dump` showed the record's `mod date` at that first
+build too.
+
+- LaunchServices and the icon cache key a bundle on its path and
+  modification date. `lsregister` lives at
+  `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister`
+  (not on PATH); `-f` "force-update registration even if mod date is
+  unchanged". It also works inside a sandboxed environment, and updates
+  `reg date` but not `mod date`.
+- After a build with `PLATFORM_NAME` `macosx`, `RefreshMacApp` sets the
+  bundle's modification date to now (`os.Chtimes`, as `touch`) and then runs
+  `lsregister -f <bundle>`. A failure only shows a warning with `--verbose`.
+- [ ] Not yet confirmed: the Dock shows the new icon
+  after `runway run --mac` on the stale bundle (a running Dock may also need
+  `killall Dock` for an icon it already drew).
 
 ## Device logs
 

@@ -23,7 +23,7 @@ Checked 2026-11-08 with Xcode 27.2 (devicectl 651.32):
   when it runs an app. Confirmed 2026-11-08: through `devicectl … launch
   --console` (as `DEVICECTL_CHILD_OS_ACTIVITY_DT_MODE=1`), the messages show
   up live in the console of an iPad. On a simulator (`SIMCTL_CHILD_…`) they
-  appear as `2026-11-08 11:31:40.605201+0100 ActorTest[82995:911541] [tick]
+  appear as `2026-11-08 10:31:40.605201+0000 ActorTest[12345:67890] [tick]
   notice tick 1`. **Debug messages were not included** on the simulator,
   only info and above.
 

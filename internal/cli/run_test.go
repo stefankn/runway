@@ -175,6 +175,14 @@ func TestRunHeadlessAndEnv(t *testing.T) {
 	}
 }
 
+func TestRunCleanWithNoBuild(t *testing.T) {
+	dir, _ := runSetup(t, false)
+	_, _, err := runOpts(t, &options{workDir: dir, testRunner: &xcode.FakeRunner{}}, "run", "--sim", "--clean", "--no-build")
+	if err == nil || !strings.Contains(err.Error(), "--clean and --no-build can't be used together") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestRunNoBuild(t *testing.T) {
 	dir, appPath := runSetup(t, true)
 	f := runFake(t, appPath, xcode.FakeResult{}, xcode.FakeResult{})
