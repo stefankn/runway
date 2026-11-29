@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -13,16 +14,27 @@ func newDevicesCommand(opts *options) *cobra.Command {
 	var flags struct{ json, all bool }
 	cmd := &cobra.Command{
 		Use:   "devices",
-		Short: "List connected and paired physical devices",
+		Short: "List this Mac and connected, paired physical devices",
 		Long: `List physical devices that are paired and reachable, wired or over the network.
-Use --all to include devices that are unpaired or currently unavailable.`,
+Use --all to include devices that are unpaired or currently unavailable.
+
+The first row is this Mac ("My Mac", connection "local"). Choose it with
+--mac rather than --device.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			devs, err := opts.client(cmd).ListDevices(cmd.Context())
+			ctx, client := cmd.Context(), opts.client(cmd)
+			devs, err := client.ListDevices(ctx)
 			if err != nil {
 				return err
 			}
 			shown := []xcode.Device{}
+			// A system_profiler problem shouldn't hide the devices.
+			if m, err := client.ThisMac(ctx); err == nil {
+				shown = append(shown, m)
+			} else {
+				st := ui.NewStyler(cmd.ErrOrStderr())
+				fmt.Fprintln(cmd.ErrOrStderr(), st.Yellow("warning: ")+err.Error())
+			}
 			for _, d := range devs {
 				if flags.all || d.Available() {
 					shown = append(shown, d)
@@ -32,13 +44,15 @@ Use --all to include devices that are unpaired or currently unavailable.`,
 			if flags.json {
 				return writeJSON(cmd.OutOrStdout(), shown)
 			}
-			if len(shown) == 0 {
+			if !slices.ContainsFunc(shown, func(d xcode.Device) bool { return d.Connection != xcode.ConnectionLocal }) {
 				msg := "No devices found. Connect a device, or pair one in Device Hub."
 				if len(devs) > 0 {
 					msg = "No devices are available right now. Use --all to list unavailable and unpaired devices."
 				}
 				fmt.Fprintln(cmd.ErrOrStderr(), msg)
-				return nil
+				if len(shown) == 0 {
+					return nil
+				}
 			}
 
 			st := ui.NewStyler(cmd.OutOrStdout())

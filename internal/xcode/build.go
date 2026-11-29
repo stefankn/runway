@@ -113,8 +113,11 @@ type AppProduct struct {
 	Path       string // …/Build/Products/Debug-iphonesimulator/MyApp.app
 	BundleID   string
 	Executable string // EXECUTABLE_NAME: the binary inside the bundle
-	Target     string
-	Platform   string // PLATFORM_NAME, e.g. "iphonesimulator", "iphoneos"
+	// ExecutablePath is the binary's full path, e.g.
+	// …/Debug/MyApp.app/Contents/MacOS/MyApp for a Mac app.
+	ExecutablePath string
+	Target         string
+	Platform       string // PLATFORM_NAME: "iphonesimulator", "iphoneos", "macosx" (also for Mac Catalyst), …
 }
 
 // AppProduct asks xcodebuild where the scheme's app is, using the same
@@ -151,13 +154,21 @@ func parseBuildSettings(data []byte, scheme string) (AppProduct, error) {
 		if s["WRAPPER_EXTENSION"] != "app" {
 			continue
 		}
-		apps = append(apps, AppProduct{
+		app := AppProduct{
 			Path:       filepath.Join(s["TARGET_BUILD_DIR"], s["WRAPPER_NAME"]),
 			BundleID:   s["PRODUCT_BUNDLE_IDENTIFIER"],
 			Executable: s["EXECUTABLE_NAME"],
 			Target:     e.Target,
 			Platform:   s["PLATFORM_NAME"],
-		})
+		}
+		// EXECUTABLE_PATH is relative to TARGET_BUILD_DIR: "MyApp.app/MyApp"
+		// on iOS, "MyApp.app/Contents/MacOS/MyApp" on the Mac.
+		if p := s["EXECUTABLE_PATH"]; p != "" {
+			app.ExecutablePath = filepath.Join(s["TARGET_BUILD_DIR"], p)
+		} else if app.Executable != "" {
+			app.ExecutablePath = filepath.Join(app.Path, app.Executable)
+		}
+		apps = append(apps, app)
 	}
 	if len(apps) == 0 {
 		return AppProduct{}, fmt.Errorf("scheme %s doesn't build an app (no target with WRAPPER_EXTENSION = app)", scheme)

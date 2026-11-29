@@ -24,6 +24,14 @@ import (
 const (
 	simStopTimeout    = 5 * time.Second
 	deviceStopTimeout = 10 * time.Second
+	macStopTimeout    = 5 * time.Second
+)
+
+// Replacing a running copy of a Mac app: how often and how many times runway
+// checks that it has quit. Variables so tests can shorten them.
+var (
+	macQuitPoll     = 100 * time.Millisecond
+	macQuitAttempts = 30
 )
 
 var envVarRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
@@ -53,9 +61,10 @@ func newRunCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [flags] [-- app arguments]",
 		Short: "Build, install and launch the app, then stream its console",
-		Long: `Build the app, install it on a simulator or device and launch it, like
-Xcode's Run button. The app's output (print, stdout and stderr) streams to this terminal
-until the app exits or you press Ctrl-C, which also stops the app.
+		Long: `Build the app, install it on a simulator or device (or run it on this Mac
+with --mac) and launch it, like Xcode's Run button. The app's output (print,
+stdout and stderr) streams to this terminal until the app exits or you press
+Ctrl-C, which also stops the app. --headless only applies to simulators.
 
 With --logs, the app's unified log (Logger, os_log) is shown too, each line
 prefixed with "log │". Running again replaces the running copy. Everything
@@ -74,6 +83,8 @@ exits with an error: the app's status, or else 1.`,
 		Example: `  runway run --sim
   runway run --sim "iPhone 18 Pro" --env API_URL=http://localhost:8080
   runway run --device "iPhone 13"
+  runway run --mac
+  runway run --mac catalyst
   runway run --sim --logs
   runway run --no-build -- -FeatureFlag YES
   runway run --sim --headless --timeout 30s
@@ -99,8 +110,8 @@ exits with an error: the app's status, or else 1.`,
 			if err != nil {
 				return err
 			}
-			if t.dest.Simulator == nil && t.dest.Device == nil {
-				return errors.New("run needs --sim or --device (--destination only works with build)")
+			if t.dest.Simulator == nil && t.dest.Device == nil && t.dest.Mac == nil {
+				return errors.New("run needs --sim, --device or --mac (--destination only works with build)")
 			}
 
 			ctx := cmd.Context()
@@ -133,8 +144,11 @@ exits with an error: the app's status, or else 1.`,
 			defer stopRun(nil)
 			s.runCtx, s.stopRun = runCtx, stopRun
 
-			if t.dest.Simulator != nil {
+			switch {
+			case t.dest.Simulator != nil:
 				return s.runOnSimulator(*t.dest.Simulator)
+			case t.dest.Mac != nil:
+				return s.runOnMac(*t.dest.Mac)
 			}
 			return s.runOnDevice(*t.dest.Device)
 		},
@@ -194,7 +208,9 @@ func (s *session) runOnSimulator(sim xcode.Simulator) error {
 	}
 
 	if s.logs {
-		stop := s.startSimLogs(sim)
+		stop := s.startLogs(func(ctx context.Context, f xcode.LogFilter, out xcode.LogOutput) (*xcode.LogStream, error) {
+			return s.t.client.SimLogStream(ctx, sim.UDID, f, out)
+		})
 		defer stop()
 	}
 
@@ -258,15 +274,69 @@ func (s *session) runOnDevice(dev xcode.Device) error {
 	})
 }
 
+func (s *session) runOnMac(m xcode.Device) error {
+	ctx, client := s.cmd.Context(), s.t.client
+	path := s.app.ExecutablePath
+	if path == "" {
+		return errors.New("the build settings don't say where the app's executable is (EXECUTABLE_PATH)")
+	}
+	// Replace a running copy of this build, as simulators and devices do.
+	if pids := client.MacAppPIDs(ctx, path); len(pids) > 0 {
+		s.status("Stopping the running %s…", filepath.Base(s.app.Path))
+		s.stopMacApp(ctx, path, pids)
+	}
+
+	if s.logs {
+		stop := s.startLogs(client.MacLogStream)
+		defer stop()
+	}
+
+	s.launching(m.Name)
+	ctx, cancel := s.launchContext()
+	defer cancel()
+	p, err := client.MacLaunch(ctx, s.app, s.appArgs, s.env,
+		xcode.ConsoleIO{Stdout: s.watch(s.stdout), Stderr: s.watch(s.stderr)})
+	if err != nil {
+		return err
+	}
+	return s.finish(ctx, p.Wait(), macStopTimeout, func(stopCtx context.Context) {
+		// Cancelling the launch context has interrupted the app's process
+		// group (and killed it if it didn't quit). As a safety net, stop a
+		// copy that survived.
+		if pids := client.MacAppPIDs(stopCtx, path); len(pids) > 0 {
+			s.stopMacApp(stopCtx, path, pids)
+		}
+	})
+}
+
+// stopMacApp asks the Mac app's processes to quit and waits until they have.
+func (s *session) stopMacApp(ctx context.Context, path string, pids []int) {
+	for _, pid := range pids {
+		_ = s.t.client.MacTerminate(ctx, pid)
+	}
+	for range macQuitAttempts {
+		if len(s.t.client.MacAppPIDs(ctx, path)) == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(macQuitPoll):
+		}
+	}
+	fmt.Fprintln(s.stderr, s.st.Yellow("warning: ")+"the running copy of the app didn't quit")
+}
+
 // logDrain is how long run --logs keeps streaming after the app has exited
 // by itself, for its last messages to arrive.
 var logDrain = 500 * time.Millisecond
 
-// startSimLogs streams the app's unified log into the run output, each line
-// prefixed with "log │". It returns once the stream is running, so messages
-// from the app's launch are seen. A failure is a warning: the app still runs.
-// The returned function stops the stream.
-func (s *session) startSimLogs(sim xcode.Simulator) (stop func()) {
+// startLogs streams the app's unified log into the run output, each line
+// prefixed with "log │", using start (a simulator's or this Mac's stream). It
+// returns once the stream is running, so messages from the app's launch are
+// seen. A failure is a warning: the app still runs. The returned function
+// stops the stream.
+func (s *session) startLogs(start func(context.Context, xcode.LogFilter, xcode.LogOutput) (*xcode.LogStream, error)) (stop func()) {
 	ctx := s.cmd.Context()
 	sub := s.t.logSubsystem
 	if sub == "" {
@@ -277,8 +347,7 @@ func (s *session) startSimLogs(sim xcode.Simulator) (stop func()) {
 	s.stdout = out
 	printer := &logPrinter{w: s.watch(out), st: ui.NewStyler(s.cmd.OutOrStdout()), prefix: ui.NewStyler(s.cmd.OutOrStdout()).Dim("log │ ")}
 	pw := printer.writer()
-	ls, err := s.t.client.SimLogStream(ctx, sim.UDID, xcode.LogFilter{Subsystem: sub},
-		xcode.LogOutput{Stdout: pw, Stderr: s.stderr})
+	ls, err := start(ctx, xcode.LogFilter{Subsystem: sub}, xcode.LogOutput{Stdout: pw, Stderr: s.stderr})
 	if err != nil {
 		fmt.Fprintln(s.stderr, s.st.Yellow("warning: ")+err.Error())
 		return func() {}

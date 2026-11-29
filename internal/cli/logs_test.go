@@ -300,7 +300,7 @@ func TestLogsFlagErrors(t *testing.T) {
 	}{
 		{[]string{"--level", "error"}, `invalid --level "error"`},
 		{[]string{"--last", "5 minutes"}, `invalid --last "5 minutes"`},
-		{[]string{"--destination", "platform=iOS Simulator,name=X"}, "logs needs --sim or --device"},
+		{[]string{"--destination", "platform=iOS Simulator,name=X"}, "logs needs --sim, --device or --mac"},
 		{[]string{"--all", "--category", "x"}, "none of the others can be"},
 		{[]string{"--predicate", "x", "--process", "y"}, "none of the others can be"},
 	} {

@@ -411,7 +411,7 @@ func TestRunRejectsOtherDestinations(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--destination", "platform=iOS Simulator,name=X"}, "run needs --sim or --device"},
+		{[]string{"--destination", "platform=iOS Simulator,name=X"}, "run needs --sim, --device or --mac"},
 	} {
 		f := runFake(t, appPath, xcode.FakeResult{}, xcode.FakeResult{})
 		_, _, err := runOpts(t, &options{workDir: dir, testRunner: f}, append([]string{"run"}, tc.args...)...)

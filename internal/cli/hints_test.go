@@ -19,6 +19,10 @@ func TestHintScanner(t *testing.T) {
 		{"The application could not be launched: its profile has not been explicitly trusted by the user.\n", []int{3}},
 		{"error: The device is not paired with this Mac\n", []int{4}},
 		{"xcodebuild: error: Unable to find a device matching the provided destination specifier:\n", []int{5}},
+		// Xcode 27.2, building an iOS-only scheme with --mac.
+		{"xcodebuild: error: Unable to find a destination matching the provided destination specifier:\n" +
+			"\t\t{ platform:macOS, arch:arm64e, id:00006000-0000000000000000, name:My Mac, error:My Mac’s macOS platform doesn’t match " +
+			"ActorTest.app’s supported platforms. You can change ActorTest.app’s Base SDK or Supported Platforms to support My Mac. }\n", []int{5, 6}},
 		{"** BUILD SUCCEEDED **\n", nil},
 		{"requires a development team\nUnable to find a device matching\n", []int{0, 5}},
 		{"no trailing newline: device is locked", []int{1}},

@@ -21,7 +21,7 @@ func fixture(t *testing.T, path string) []byte {
 }
 
 // client returns a Client whose simctl and devicectl answers come from the
-// given JSON (fixtures by default).
+// given JSON (fixtures by default). system_profiler describes this Mac.
 func client(t *testing.T, simDevices, runtimes, devices []byte) (*xcode.Client, *xcode.FakeRunner) {
 	t.Helper()
 	if simDevices == nil {
@@ -37,6 +37,8 @@ func client(t *testing.T, simDevices, runtimes, devices []byte) (*xcode.Client, 
 	f.Respond(xcode.FakeResult{Stdout: simDevices}, "xcrun", "simctl", "list", "devices", "available", "-j")
 	f.Respond(xcode.FakeResult{Stdout: runtimes}, "xcrun", "simctl", "list", "runtimes", "-j")
 	f.Respond(xcode.FakeResult{Stdout: devices}, "xcrun", "devicectl", "list", "devices", "--json-output", "-")
+	f.Respond(xcode.FakeResult{Stdout: fixture(t, "system_profiler/hardware-software.json")},
+		"system_profiler", "-json", "SPHardwareDataType", "SPSoftwareDataType")
 	return xcode.New(f), f
 }
 
@@ -244,17 +246,20 @@ func TestPickAny(t *testing.T) {
 	var labels []string
 	pick := func(title string, options []string) (int, error) {
 		labels = options
-		return len(options) - 1, nil // the last one: a device
+		return len(options) - 2, nil // the last device
 	}
 	d, err := resolve(t, Request{}, pick)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(labels) != 14+3 {
-		t.Fatalf("got %d choices, want 14 simulators + 3 available devices: %q", len(labels), labels)
+	if len(labels) != 14+3+1 {
+		t.Fatalf("got %d choices, want 14 simulators + 3 available devices + this Mac: %q", len(labels), labels)
 	}
 	if labels[0] != "iPad (A16) — iOS 27.2 Simulator (booted)" {
 		t.Errorf("first label = %q", labels[0])
+	}
+	if last := labels[len(labels)-1]; last != "My Mac — MacBook Pro, macOS 27.2.1" {
+		t.Errorf("last label = %q", last)
 	}
 	if d.Device == nil || d.Device.Name != "iPhone 13 van Tester" {
 		t.Errorf("picked %+v", d)
@@ -274,8 +279,8 @@ func TestPickAnyIgnoresDevicectlFailure(t *testing.T) {
 	if _, err := Resolve(context.Background(), c, Request{}, pick); err != nil {
 		t.Fatal(err)
 	}
-	if n != 14 {
-		t.Errorf("choices = %d, want the 14 simulators", n)
+	if n != 14+1 {
+		t.Errorf("choices = %d, want the 14 simulators and this Mac", n)
 	}
 }
 
@@ -334,5 +339,64 @@ func TestPreferBootedSeveralBooted(t *testing.T) {
 	d, err := Resolve(context.Background(), c, Request{Sim: ptr(""), PreferBooted: true}, nil)
 	if err != nil || d.Simulator == nil || d.Simulator.Name != "iPhone 18 Pro" {
 		t.Errorf("got %v, %v; want the default simulator", d, err)
+	}
+}
+
+const testMacUDID = "00006000-0000000000000000" // in the system_profiler fixture
+
+func TestMac(t *testing.T) {
+	for _, tc := range []struct {
+		req      Request
+		catalyst bool
+	}{
+		{Request{Mac: ptr("")}, false},
+		{Request{Mac: ptr("catalyst")}, true},
+		{Request{Mac: ptr("Catalyst")}, true},
+		{Request{Configured: "mac", Source: ".runway.toml"}, false},
+		{Request{Configured: "mac:catalyst", Source: ".runway.toml"}, true},
+		{Request{Mac: ptr(""), Configured: "sim:iPhone Air"}, false}, // the flag wins
+	} {
+		d, err := resolve(t, tc.req, nil)
+		if err != nil {
+			t.Errorf("%+v: %v", tc.req, err)
+			continue
+		}
+		if d.Mac == nil || d.Simulator != nil || d.Device != nil || d.Catalyst != tc.catalyst {
+			t.Errorf("%+v: got %+v", tc.req, d)
+			continue
+		}
+		wantSpec, wantString := "platform=macOS,id="+testMacUDID, "My Mac (macOS 27.2.1)"
+		if tc.catalyst {
+			wantSpec, wantString = "platform=macOS,variant=Mac Catalyst,id="+testMacUDID, "My Mac (Mac Catalyst)"
+		}
+		if d.Spec != wantSpec || d.String() != wantString {
+			t.Errorf("%+v: spec %q, string %q", tc.req, d.Spec, d.String())
+		}
+	}
+}
+
+func TestMacErrors(t *testing.T) {
+	_, err := resolve(t, Request{Mac: ptr("ipad")}, nil)
+	if err == nil || !strings.Contains(err.Error(), `invalid --mac value "ipad"`) || !strings.Contains(err.Error(), "--mac catalyst") {
+		t.Errorf("bad value: err = %v", err)
+	}
+	_, err = resolve(t, Request{Configured: "mac:arm", Source: "RUNWAY_DESTINATION"}, nil)
+	if err == nil || !strings.Contains(err.Error(), `invalid destination "mac:arm" (from RUNWAY_DESTINATION); use mac, or mac:catalyst`) {
+		t.Errorf("bad configured value: err = %v", err)
+	}
+
+	c, f := client(t, nil, nil, nil)
+	f.Respond(xcode.FakeResult{Err: errors.New("no profiler")}, "system_profiler", "-json", "SPHardwareDataType", "SPSoftwareDataType")
+	if _, err := Resolve(context.Background(), c, Request{Mac: ptr("")}, nil); err == nil || !strings.Contains(err.Error(), "no profiler") {
+		t.Errorf("system_profiler failure: err = %v", err)
+	}
+}
+
+// The Mac is chosen with --mac only, never as a --device match.
+func TestDeviceNeverMatchesMac(t *testing.T) {
+	for _, q := range []string{"My Mac", testMacUDID} {
+		if d, err := resolve(t, Request{Device: ptr(q)}, nil); err == nil {
+			t.Errorf("--device %q matched %+v", q, d)
+		}
 	}
 }

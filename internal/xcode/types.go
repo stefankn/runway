@@ -27,9 +27,11 @@ const (
 	ConnectionWired       = "wired"
 	ConnectionNetwork     = "network"
 	ConnectionUnavailable = "unavailable"
+	ConnectionLocal       = "local" // the Mac runway runs on (see ThisMac)
 )
 
-// Device is a physical device known to CoreDevice, as reported by devicectl.
+// Device is a physical device known to CoreDevice, as reported by devicectl,
+// or the Mac runway runs on (ThisMac).
 type Device struct {
 	UDID          string `json:"udid"` // usable with xcodebuild -destination id=…
 	Name          string `json:"name"`

@@ -90,7 +90,7 @@ func initFileContent(dir string, p project.Project, flags config.Config) string 
 		derived = displayPath(dir, p.DerivedData)
 	}
 	optional("Development team ID (DEVELOPMENT_TEAM), needed to sign for devices.", config.KeyTeam, flags.Team, "ABCDE12345")
-	optional(`Default destination: "sim:<name or UDID>", "device:<name or UDID>" or "device".`, config.KeyDestination, "", "sim:iPhone 18 Pro")
+	optional(`Default destination: "sim:<name or UDID>", "device:<name or UDID>", "device", "mac" or "mac:catalyst".`, config.KeyDestination, "", "sim:iPhone 18 Pro")
 	optional("Where build products go, relative to this file.", config.KeyDerivedData, derived, ".build/runway")
 	optional("Unified logging subsystem for `runway logs` (defaults to the bundle ID).", config.KeyLogSubsystem, "", "com.example.MyApp")
 	return b.String()

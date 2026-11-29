@@ -155,7 +155,8 @@ var newLogMarker = func() string {
 	return "runway-" + hex.EncodeToString(b)
 }
 
-// LogStream is a running `log stream` on a simulator. Always call Stop.
+// LogStream is a running `log stream`, on a simulator or this Mac. Always
+// call Stop.
 type LogStream struct {
 	c      *Client
 	marker string
@@ -173,8 +174,24 @@ type LogStream struct {
 // even SIGKILL of simctl), so Stop signals the `log` process itself. See
 // docs/xcode-notes.md.
 func (c *Client) SimLogStream(ctx context.Context, udid string, f LogFilter, out LogOutput) (*LogStream, error) {
+	return c.startLogStream(ctx, f, out, func(marker string) Cmd {
+		return xcrun(append([]string{"simctl", "spawn", udid, "log"}, f.streamArgs(marker)...)...)
+	})
+}
+
+// MacLogStream streams this Mac's unified log until Stop is called. `log`
+// is runway's own child here, but it is stopped the same way as on a
+// simulator, so both kinds of stream behave alike.
+func (c *Client) MacLogStream(ctx context.Context, f LogFilter, out LogOutput) (*LogStream, error) {
+	return c.startLogStream(ctx, f, out, func(marker string) Cmd {
+		return Cmd{Name: "log", Args: f.streamArgs(marker)}
+	})
+}
+
+// startLogStream starts the command that command returns for a new marker.
+func (c *Client) startLogStream(ctx context.Context, f LogFilter, out LogOutput, command func(marker string) Cmd) (*LogStream, error) {
 	s := &LogStream{c: c, marker: newLogMarker(), done: make(chan struct{}), stderr: logNoise(out.Stderr)}
-	cmd := xcrun(append([]string{"simctl", "spawn", udid, "log"}, f.streamArgs(s.marker)...)...)
+	cmd := command(s.marker)
 	cmd.Stdout, cmd.Stderr = out.Stdout, s.stderr
 	// Ctrl-C must not interrupt simctl directly: that achieves nothing (see
 	// above) and only Stop knows how to end the stream.
@@ -206,8 +223,8 @@ func (s *LogStream) Wait() error {
 	return nil
 }
 
-// WaitStarted waits until the `log` process is running inside the
-// simulator, so that messages logged from then on are seen. It gives up
+// WaitStarted waits until the `log` process is running (inside the
+// simulator, or on this Mac), so that messages logged from then on are seen. It gives up
 // quietly after logPIDAttempts searches; the stream may still work.
 func (s *LogStream) WaitStarted(ctx context.Context) {
 	s.findPIDs(ctx)
@@ -231,9 +248,9 @@ func (s *LogStream) findPIDs(ctx context.Context) []int {
 	return s.pids
 }
 
-// Stop ends the stream: it interrupts the `log` process inside the
-// simulator, gives simctl logStopGrace to exit, and then interrupts and, if
-// needed, kills simctl. Use a context that isn't cancelled yet (e.g. one
+// Stop ends the stream: it interrupts the `log` process (inside the
+// simulator, or on this Mac), gives simctl logStopGrace to exit, and then
+// interrupts and, if needed, kills it. Use a context that isn't cancelled yet (e.g. one
 // derived with context.WithoutCancel after Ctrl-C). Stop must not be called
 // concurrently with WaitStarted.
 func (s *LogStream) Stop(ctx context.Context) {
@@ -252,7 +269,7 @@ func (s *LogStream) Stop(ctx context.Context) {
 }
 
 // logPIDs finds this stream's `log` process. Simulator processes are
-// visible to the host's pgrep; the marker in the predicate makes the match
+// visible to the host's pgrep, as is a `log` on this Mac; the marker in the predicate makes the match
 // unique, and "^log stream" excludes simctl, whose command line contains the
 // marker too.
 func (s *LogStream) logPIDs(ctx context.Context) []int {
@@ -260,13 +277,7 @@ func (s *LogStream) logPIDs(ctx context.Context) []int {
 	if err != nil {
 		return nil // exit status 1: no match
 	}
-	var pids []int
-	for _, f := range strings.Fields(string(out)) {
-		if pid, err := strconv.Atoi(f); err == nil && pid > 0 {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
+	return parsePIDs(out)
 }
 
 // SimLogShow prints a simulator's recent unified log (`log show --last`),
@@ -275,6 +286,12 @@ func (c *Client) SimLogShow(ctx context.Context, udid, last string, f LogFilter,
 	args := append([]string{"simctl", "spawn", udid, "log"}, f.showArgs()...)
 	cmd := xcrun(append(args, "--last", last)...)
 	return c.runLog(ctx, cmd, out)
+}
+
+// MacLogShow prints this Mac's recent unified log (`log show --last`),
+// e.g. last = "5m".
+func (c *Client) MacLogShow(ctx context.Context, last string, f LogFilter, out LogOutput) error {
+	return c.runLog(ctx, Cmd{Name: "log", Args: append(f.showArgs(), "--last", last)}, out)
 }
 
 // DeviceLogCollect copies the last part of a physical device's unified log

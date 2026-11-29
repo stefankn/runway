@@ -1,0 +1,24 @@
+[
+  {
+    "action": "build",
+    "buildSettings": {
+      "WRAPPER_EXTENSION": "app",
+      "WRAPPER_NAME": "ActorTest.app",
+      "TARGET_BUILD_DIR": "/Users/tester/MyProject/.build/runway/Build/Products/Debug",
+      "PRODUCT_BUNDLE_IDENTIFIER": "com.github.example.ActorTest",
+      "PLATFORM_NAME": "macosx",
+      "PRODUCT_NAME": "ActorTest",
+      "FULL_PRODUCT_NAME": "ActorTest.app",
+      "EXECUTABLE_NAME": "ActorTest",
+      "EXECUTABLE_PATH": "ActorTest.app/Contents/MacOS/ActorTest",
+      "EXECUTABLE_FOLDER_PATH": "ActorTest.app/Contents/MacOS",
+      "CONFIGURATION": "Debug",
+      "SDK_NAME": "macosx27.2",
+      "TARGET_NAME": "ActorTest",
+      "BUILT_PRODUCTS_DIR": "/Users/tester/MyProject/.build/runway/Build/Products/Debug",
+      "SUPPORTED_PLATFORMS": "macosx",
+      "SUPPORTS_MACCATALYST": "NO"
+    },
+    "target": "ActorTest"
+  }
+]

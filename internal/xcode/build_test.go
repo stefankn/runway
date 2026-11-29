@@ -105,11 +105,40 @@ func TestParseBuildSettings(t *testing.T) {
 		Path:       "/Users/tester/MyProject/.build/runway/Build/Products/Debug-iphonesimulator/Sensors.app",
 		BundleID:   "com.github.example.Sensors",
 		Executable: "Sensors",
-		Target:     "Sensors",
-		Platform:   "iphonesimulator",
+		// The fixture has no EXECUTABLE_PATH: the bundle path and the
+		// executable's name make it.
+		ExecutablePath: "/Users/tester/MyProject/.build/runway/Build/Products/Debug-iphonesimulator/Sensors.app/Sensors",
+		Target:         "Sensors",
+		Platform:       "iphonesimulator",
 	}
 	if app != want {
 		t.Errorf("got %+v\nwant %+v", app, want)
+	}
+}
+
+func TestParseBuildSettingsMac(t *testing.T) {
+	const products = "/Users/tester/MyProject/.build/runway/Build/Products/"
+	for _, tc := range []struct{ fixture, dir string }{
+		{"xcodebuild/build-settings-macos.json", products + "Debug"},
+		// Mac Catalyst reports PLATFORM_NAME macosx too, but builds into
+		// Debug-maccatalyst.
+		{"xcodebuild/build-settings-catalyst.json", products + "Debug-maccatalyst"},
+	} {
+		app, err := parseBuildSettings(readFixture(t, tc.fixture), "ActorTest")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := AppProduct{
+			Path:           tc.dir + "/ActorTest.app",
+			BundleID:       "com.github.example.ActorTest",
+			Executable:     "ActorTest",
+			ExecutablePath: tc.dir + "/ActorTest.app/Contents/MacOS/ActorTest",
+			Target:         "ActorTest",
+			Platform:       "macosx",
+		}
+		if app != want {
+			t.Errorf("%s: got %+v\nwant %+v", tc.fixture, app, want)
+		}
 	}
 }
 

@@ -34,8 +34,8 @@ func newScreenshotCommand(opts *options) *cobra.Command {
 Without --sim, runway uses the configured simulator, or else the booted one
 if exactly one is booted. The file type follows the extension of --output:
 .png (the default), .jpg, .tiff, .bmp or .gif. An existing file is
-overwritten, and missing folders are created. Physical devices are not
-supported.`,
+overwritten, and missing folders are created. Physical devices and this Mac
+(--mac) are not supported.`,
 		Example: `  runway screenshot
   runway screenshot --sim "iPhone 18 Pro" -o screenshots/home.png`,
 		Args: cobra.ArbitraryArgs, // for --sim "name"; see destFlags.request
@@ -66,10 +66,10 @@ supported.`,
 				return err
 			}
 			errSimOnly := errors.New("screenshot works with simulators only (--sim)")
-			if req.Raw != "" || req.Device != nil {
+			if req.Raw != "" || req.Device != nil || req.Mac != nil {
 				return errSimOnly
 			}
-			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.Configured)), "device") {
+			if configured := strings.ToLower(strings.TrimSpace(req.Configured)); strings.HasPrefix(configured, "device") || strings.HasPrefix(configured, "mac") {
 				req.Configured = "" // use the booted simulator instead
 			}
 			req.PreferBooted = true

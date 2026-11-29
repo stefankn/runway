@@ -9,7 +9,7 @@ import (
 	"github.com/stefankn/runway/internal/destination"
 )
 
-// noValue marks --sim or --device given without a value. It must be "true":
+// noValue marks --sim, --device or --mac given without a value. It must be "true":
 // together with optionalArg's "boolfunc" type, that keeps pflag from printing
 // a type or a default in the help, so it reads "--sim [name|UDID]". The cost is
 // that an explicit --sim=true also means "no value".
@@ -23,10 +23,10 @@ func (a optionalArg) String() string     { return *a.s }
 func (a optionalArg) Set(v string) error { *a.s = v; return nil }
 func (a optionalArg) Type() string       { return "boolfunc" } // see noValue
 
-// destFlags choose where to build and run: --sim, --device or --destination.
-// They are shared by build, run and logs.
+// destFlags choose where to build and run: --sim, --device, --mac or
+// --destination. They are shared by build, run, logs and screenshot.
 type destFlags struct {
-	sim, device, raw string
+	sim, device, mac, raw string
 }
 
 func (f *destFlags) register(cmd *cobra.Command) {
@@ -35,14 +35,16 @@ func (f *destFlags) register(cmd *cobra.Command) {
 	fl.Lookup("sim").NoOptDefVal = noValue
 	fl.Var(optionalArg{&f.device}, "device", "use the physical device `[name|UDID]`; without a value, the first connected one")
 	fl.Lookup("device").NoOptDefVal = noValue
+	fl.Var(optionalArg{&f.mac}, "mac", "use this Mac `[catalyst]`; \"catalyst\" builds an iOS app with Mac Catalyst")
+	fl.Lookup("mac").NoOptDefVal = noValue
 	fl.StringVar(&f.raw, "destination", "", "raw xcodebuild -destination value, passed unchanged")
-	cmd.MarkFlagsMutuallyExclusive("sim", "device", "destination")
+	cmd.MarkFlagsMutuallyExclusive("sim", "device", "mac", "destination")
 }
 
-// request builds the destination request. Because --sim and --device take an
-// optional value, `--sim "iPhone 18 Pro"` leaves the name as a positional
-// argument; a single positional argument after a bare --sim/--device is taken
-// as its value. args are the command's positional arguments; anything after
+// request builds the destination request. Because --sim, --device and --mac
+// take an optional value, `--sim "iPhone 18 Pro"` leaves the name as a
+// positional argument; a single positional argument after a bare
+// --sim/--device/--mac is taken as its value. args are the command's positional arguments; anything after
 // `--` is not looked at.
 func (f *destFlags) request(cmd *cobra.Command, args []string, cfg *config.Resolved) (destination.Request, error) {
 	positional := args
@@ -68,6 +70,7 @@ func (f *destFlags) request(cmd *cobra.Command, args []string, cfg *config.Resol
 	}
 	req.Sim = take("sim", f.sim)
 	req.Device = take("device", f.device)
+	req.Mac = take("mac", f.mac)
 	if len(positional) > 0 {
 		return destination.Request{}, fmt.Errorf("unexpected argument %q (put xcodebuild or app arguments after --)", positional[0])
 	}

@@ -41,7 +41,7 @@ func (f *logFlags) register(cmd *cobra.Command) {
 	fl.BoolVar(&f.json, "json", false, "print the log tool's NDJSON unchanged")
 	fl.StringVar(&f.last, "last", "", "show recent messages instead of streaming, e.g. 5m, 1h (required for devices)")
 	fl.StringVar(&f.archive, "archive", "", "show the messages in a .logarchive, e.g. one made with sudo log collect")
-	for _, other := range []string{"sim", "device", "destination", "last"} {
+	for _, other := range []string{"sim", "device", "mac", "destination", "last"} {
 		cmd.MarkFlagsMutuallyExclusive("archive", other)
 	}
 	cmd.MarkFlagsMutuallyExclusive("all", "predicate")
@@ -73,9 +73,10 @@ func newLogsCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs [flags]",
 		Short: "Stream the app's unified log (Logger / os_log)",
-		Long: `Stream the app's unified logging output (Logger, os_log) from a simulator,
-like Xcode's console. By default only messages from the app's subsystem are
-shown: log_subsystem from the configuration, or else the app's bundle ID.
+		Long: `Stream the app's unified logging output (Logger, os_log) from a simulator
+or, with --mac, from this Mac, like Xcode's console. By default only messages
+from the app's subsystem are shown: log_subsystem from the configuration, or
+else the app's bundle ID.
 
 Without --sim or --device, runway uses the booted simulator if exactly one is
 booted. The app's print() output is not part of the unified log; use
@@ -87,6 +88,7 @@ to read a .logarchive collected earlier.`,
 		Example: `  runway logs
   runway logs --level info --category network
   runway logs --sim "iPhone 17" --all
+  runway logs --mac
   runway logs --last 10m
   runway logs --device --last 5m
   runway logs --archive device.logarchive`,
@@ -118,7 +120,7 @@ func (o *options) runLogs(cmd *cobra.Command, args []string, pf *projectFlags, d
 		return err
 	}
 	if req.Raw != "" {
-		return errors.New("logs needs --sim or --device (--destination only works with build)")
+		return errors.New("logs needs --sim, --device or --mac (--destination only works with build)")
 	}
 	req.PreferBooted = true
 	client, pick := o.client(cmd), o.picker(cmd)
@@ -156,6 +158,14 @@ func (o *options) runLogs(cmd *cobra.Command, args []string, pf *projectFlags, d
 	if dest.Device != nil {
 		return deviceLogs(ctx, client, *dest.Device, lf.last, filter, lo, st, what)
 	}
+	if m := dest.Mac; m != nil {
+		if lf.last != "" {
+			fmt.Fprintln(stderr, st.Dim(fmt.Sprintf("Logs of the last %s for %s on %s", lf.last, what, m.Name)))
+			return client.MacLogShow(ctx, lf.last, filter, lo)
+		}
+		fmt.Fprintln(stderr, st.Dim(fmt.Sprintf("Streaming %s on %s (Ctrl-C to stop)", what, m.Name)))
+		return streamLogs(ctx, func() (*xcode.LogStream, error) { return client.MacLogStream(ctx, filter, lo) })
+	}
 	sim := *dest.Simulator
 	if lf.last != "" {
 		fmt.Fprintln(stderr, st.Dim(fmt.Sprintf("Logs of the last %s for %s on %s", lf.last, what, sim.Name)))
@@ -165,7 +175,13 @@ func (o *options) runLogs(cmd *cobra.Command, args []string, pf *projectFlags, d
 		return fmt.Errorf("simulator %q is not booted; start the app with `runway run --sim`, or use --last to read old logs", sim.Name)
 	}
 	fmt.Fprintln(stderr, st.Dim(fmt.Sprintf("Streaming %s on %s (Ctrl-C to stop)", what, sim.Name)))
-	s, err := client.SimLogStream(ctx, sim.UDID, filter, lo)
+	return streamLogs(ctx, func() (*xcode.LogStream, error) { return client.SimLogStream(ctx, sim.UDID, filter, lo) })
+}
+
+// streamLogs starts a log stream and shows it until it fails or ctx ends
+// (Ctrl-C), and then stops it.
+func streamLogs(ctx context.Context, start func() (*xcode.LogStream, error)) error {
+	s, err := start()
 	if err != nil {
 		return err
 	}

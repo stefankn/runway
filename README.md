@@ -4,11 +4,12 @@
 
 Build and run Xcode apps from the terminal, the way Xcode's toolbar does.
 
-`runway` is a thin layer over `xcodebuild`, `xcrun simctl` and `xcrun devicectl`. It finds your project and scheme, picks a simulator or device, builds, installs and launches the app, and streams its console output until you press Ctrl-C.
+`runway` is a thin layer over `xcodebuild`, `xcrun simctl` and `xcrun devicectl`. It finds your project and scheme, picks a simulator, device or this Mac, builds, installs and launches the app, and streams its console output until you press Ctrl-C.
 
 ```sh
 runway run --sim              # like ⌘R on a simulator
 runway run --device           # same, on the first connected iPhone or iPad
+runway run --mac              # same, for a macOS app on this Mac
 ```
 
 ## Requirements
@@ -53,11 +54,11 @@ runway run --sim "iPhone 18 Pro"
 | Command | What it does |
 |---|---|
 | `runway run` | Build, install and launch the app, then stream its console until it exits or you press Ctrl-C |
-| `runway logs` | Stream the app's unified log (`Logger`, `os_log`) from a simulator |
+| `runway logs` | Stream the app's unified log (`Logger`, `os_log`) from a simulator or this Mac |
 | `runway screenshot` | Save a screenshot of a simulator's screen |
-| `runway build` | Build the app for a simulator or device |
+| `runway build` | Build the app for a simulator, device or this Mac |
 | `runway simulators` | List available simulators |
-| `runway devices` | List connected and paired physical devices |
+| `runway devices` | List this Mac and connected, paired physical devices |
 | `runway init` | Write a `.runway.toml` for the project in this folder |
 | `runway config` | Show the settings runway would use and where each one comes from |
 | `runway skill` | Print or install the Agent Skill that teaches AI coding agents to use runway |
@@ -72,6 +73,7 @@ Run `runway <command> --help` to see all flags and examples.
 
 - `--sim [name|UDID]`: a simulator. With no value, runway uses the configured default, or else an iPhone on the newest iOS runtime.
 - `--device [name|UDID]`: a physical device. With no value, runway uses the first connected device, preferring a wired connection over the network.
+- `--mac`: this Mac ("My Mac"), for a macOS app. `--mac catalyst` builds and runs an iOS app with Mac Catalyst.
 - `--destination <value>`: passed straight to `xcodebuild -destination`.
 
 Names match exactly first, then ignoring case, then as a unique prefix. If a name matches more than one simulator or device, or you don't specify a destination at all, runway shows a picker when it runs in a terminal. Otherwise it lists the candidates and their UDIDs.
@@ -82,6 +84,7 @@ Names match exactly first, then ignoring case, then as a unique prefix. If a nam
 runway run --sim
 runway run --sim "iPhone 18 Pro" --env API_URL=http://localhost:8080
 runway run --device "iPhone 13"
+runway run --mac                              # a macOS app; --mac catalyst for Mac Catalyst
 runway run --no-build -- -FeatureFlag YES     # arguments after -- go to the app
 runway run --sim --logs                       # also show Logger / os_log messages
 runway run --sim --timeout 30s                # stop the app after 30 seconds
@@ -96,6 +99,8 @@ The app's `print()`, stdout and stderr appear live. Ctrl-C stops the app, just l
 
 `Logger` and `os_log` messages go to the unified log, not to stdout, so `run` doesn't show them by default. Add `--logs` to see them in the same terminal, each prefixed with `log │`. On a device, `--logs` sets `OS_ACTIVITY_DT_MODE=1` for the app instead, which makes it copy those messages (info and above) to its console (see [docs/device-logs.md](docs/device-logs.md)).
 
+On the Mac (`--mac`), runway starts the built app's executable directly, as Xcode does, so the app's exit status becomes runway's. The app inherits runway's environment, plus `--env` and `NSUnbufferedIO=YES`, which makes `print()` output arrive line by line. Running again quits the copy of that build that is already running. `--headless` has no effect: a Mac app opens its own windows.
+
 ### logs
 
 ```sh
@@ -104,6 +109,7 @@ runway logs --level info --category network
 runway logs --all                        # everything, with process names
 runway logs --predicate 'messageType == error'
 runway logs --last 10m                   # recent messages instead of a live stream
+runway logs --mac                        # this Mac (also with --last)
 runway logs --device --last 5m           # devices can only show recent messages
 runway logs --archive device.logarchive  # a log archive collected earlier
 ```
@@ -117,6 +123,7 @@ Physical devices can't stream their log to the command line. For live messages f
 ```sh
 runway build --sim
 runway build --device --team ABCDE12345
+runway build --mac
 runway build -- -showBuildTimingSummary       # arguments after -- go to xcodebuild
 ```
 
@@ -129,7 +136,7 @@ runway screenshot                                   # the booted simulator
 runway screenshot --sim "iPhone 18 Pro" -o shots/home.png
 ```
 
-Saves a screenshot of a booted simulator and prints the file's path. Without `-o`, the file is `screenshot-<date>-<time>.png` in the current folder. The extension picks the format: `.png`, `.jpg`, `.tiff`, `.bmp` or `.gif`. Physical devices aren't supported.
+Saves a screenshot of a booted simulator and prints the file's path. Without `-o`, the file is `screenshot-<date>-<time>.png` in the current folder. The extension picks the format: `.png`, `.jpg`, `.tiff`, `.bmp` or `.gif`. Physical devices and the Mac aren't supported.
 
 ### simulators and devices
 
@@ -139,7 +146,7 @@ runway simulators --platform ios --runtime 27
 runway devices --all       # include unpaired and unavailable devices
 ```
 
-Both commands accept `--json`, which prints runway's own JSON instead of a table. The UDIDs they print work with `--sim`, `--device` and `xcodebuild -destination`.
+Both commands accept `--json`, which prints runway's own JSON instead of a table. The UDIDs they print work with `--sim`, `--device` and `xcodebuild -destination`. `devices` lists this Mac first, as "My Mac" with connection `local`. Choose it with `--mac`, not `--device`.
 
 ## AI coding agents
 
@@ -170,7 +177,7 @@ scheme        = "MyApp"
 workspace     = "MyApp.xcworkspace"   # or: project = "MyApp.xcodeproj"
 configuration = "Debug"
 team          = "ABCDE12345"          # DEVELOPMENT_TEAM
-destination   = "sim:iPhone 18 Pro"   # or "device:<name or UDID>", or "device" for the first connected one
+destination   = "sim:iPhone 18 Pro"   # or "device:<name or UDID>", "device" for the first connected one, "mac" or "mac:catalyst"
 derived_data  = ".build/runway"       # the default; relative to the file
 log_subsystem = "com.example.MyApp"   # for logs and run --logs; defaults to the bundle ID
 ```

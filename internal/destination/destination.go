@@ -4,6 +4,7 @@ package destination
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,8 +15,9 @@ import (
 // Request is what the user asked for. Flags take priority over Configured.
 type Request struct {
 	Sim, Device *string // nil: flag not given; "": flag given without a value
+	Mac         *string // nil: --mac not given; "": native; "catalyst": Mac Catalyst
 	Raw         string  // --destination, passed to xcodebuild unchanged
-	Configured  string  // "sim", "sim:<name or UDID>", "device" or "device:<name or UDID>"
+	Configured  string  // "sim[:<name or UDID>]", "device[:<name or UDID>]" or "mac[:catalyst]"
 	Source      string  // where Configured came from, for error messages
 	// PreferBooted makes an unspecified simulator ("--sim" without a value,
 	// or nothing at all) resolve to the booted one, if exactly one is
@@ -23,12 +25,14 @@ type Request struct {
 	PreferBooted bool
 }
 
-// Destination is a resolved build/run target. Exactly one of Simulator and
-// Device is set, unless the user passed a raw --destination.
+// Destination is a resolved build/run target. Exactly one of Simulator,
+// Device and Mac is set, unless the user passed a raw --destination.
 type Destination struct {
 	Spec      string // xcodebuild -destination value
 	Simulator *xcode.Simulator
 	Device    *xcode.Device
+	Mac       *xcode.Device // this Mac (xcode.ThisMac)
+	Catalyst  bool          // with Mac: a Mac Catalyst build of an iOS app
 }
 
 func (d Destination) String() string {
@@ -37,6 +41,10 @@ func (d Destination) String() string {
 		return fmt.Sprintf("%s (%s Simulator)", d.Simulator.Name, d.Simulator.Runtime)
 	case d.Device != nil:
 		return fmt.Sprintf("%s (%s, %s)", d.Device.Name, deviceOS(*d.Device), d.Device.Connection)
+	case d.Mac != nil && d.Catalyst:
+		return d.Mac.Name + " (Mac Catalyst)"
+	case d.Mac != nil:
+		return fmt.Sprintf("%s (%s)", d.Mac.Name, deviceOS(*d.Mac))
 	default:
 		return d.Spec
 	}
@@ -50,7 +58,11 @@ func fromDevice(d xcode.Device) Destination {
 	return Destination{Spec: xcode.DeviceDestination(d), Device: &d}
 }
 
-// Resolve picks the destination. Priority: --destination, --sim/--device, the
+func fromMac(m xcode.Device, catalyst bool) Destination {
+	return Destination{Spec: xcode.MacDestination(m, catalyst), Mac: &m, Catalyst: catalyst}
+}
+
+// Resolve picks the destination. Priority: --destination, --sim/--device/--mac, the
 // configured destination, the picker (when pick is not nil), and finally the
 // default simulator.
 func Resolve(ctx context.Context, client *xcode.Client, req Request, pick ui.Picker) (Destination, error) {
@@ -61,14 +73,27 @@ func Resolve(ctx context.Context, client *xcode.Client, req Request, pick ui.Pic
 		return simulator(ctx, client, *req.Sim, pick, req.PreferBooted)
 	case req.Device != nil:
 		return device(ctx, client, *req.Device, pick)
+	case req.Mac != nil:
+		d, err := mac(ctx, client, *req.Mac)
+		if errors.Is(err, errMacVariant) {
+			return Destination{}, fmt.Errorf("invalid --mac value %q; use --mac for a macOS app, or --mac catalyst for an iOS app built with Mac Catalyst", *req.Mac)
+		}
+		return d, err
 	case req.Configured != "":
 		kind, query, err := parseConfigured(req.Configured)
 		if err != nil {
-			return Destination{}, fmt.Errorf("invalid destination %q (from %s); use sim, sim:<name or UDID>, device or device:<name or UDID>",
+			return Destination{}, fmt.Errorf("invalid destination %q (from %s); use sim, sim:<name or UDID>, device, device:<name or UDID>, mac or mac:catalyst",
 				req.Configured, req.Source)
 		}
-		if kind == "sim" {
+		switch kind {
+		case "sim":
 			return simulator(ctx, client, query, pick, req.PreferBooted)
+		case "mac":
+			d, err := mac(ctx, client, query)
+			if errors.Is(err, errMacVariant) {
+				return Destination{}, fmt.Errorf("invalid destination %q (from %s); use mac, or mac:catalyst for Mac Catalyst", req.Configured, req.Source)
+			}
+			return d, err
 		}
 		return device(ctx, client, query, pick)
 	}
@@ -108,6 +133,8 @@ func parseConfigured(s string) (kind, query string, err error) {
 		return "sim", strings.TrimSpace(query), nil
 	case "device":
 		return "device", strings.TrimSpace(query), nil
+	case "mac":
+		return "mac", strings.TrimSpace(query), nil
 	}
 	return "", "", fmt.Errorf("unknown destination kind %q", kind)
 }
@@ -221,6 +248,27 @@ func device(ctx context.Context, client *xcode.Client, query string, pick ui.Pic
 	return fromDevice(d), nil
 }
 
+// errMacVariant reports a variant of this Mac other than "" or "catalyst".
+var errMacVariant = errors.New("unknown Mac variant")
+
+// mac returns this Mac as the destination. variant is "" for a native build
+// or "catalyst" for Mac Catalyst.
+func mac(ctx context.Context, client *xcode.Client, variant string) (Destination, error) {
+	var catalyst bool
+	switch strings.ToLower(strings.TrimSpace(variant)) {
+	case "":
+	case "catalyst":
+		catalyst = true
+	default:
+		return Destination{}, errMacVariant
+	}
+	m, err := client.ThisMac(ctx)
+	if err != nil {
+		return Destination{}, err
+	}
+	return fromMac(m, catalyst), nil
+}
+
 // defaultDevice returns the first available iOS device (iPhone or iPad), else
 // the first available device of any platform. devs must be sorted with
 // xcode.SortDevices, so wired devices come before network ones. Preferring
@@ -245,7 +293,7 @@ func defaultDevice(devs []xcode.Device) (xcode.Device, bool) {
 	return xcode.Device{}, false
 }
 
-// pickAny lets the user choose among available simulators and devices.
+// pickAny lets the user choose among available simulators, devices and this Mac.
 func pickAny(ctx context.Context, client *xcode.Client, pick ui.Picker) (Destination, error) {
 	sims, err := client.ListSimulators(ctx)
 	if err != nil {
@@ -271,6 +319,12 @@ func pickAny(ctx context.Context, client *xcode.Client, pick ui.Picker) (Destina
 			labels = append(labels, fmt.Sprintf("%s — %s, %s, %s", d.Name, d.Model, deviceOS(d), d.Connection))
 			dests = append(dests, fromDevice(d))
 		}
+	}
+	// Likewise a system_profiler problem. Mac Catalyst is chosen with
+	// --mac catalyst only: the picker can't tell which apps support it.
+	if m, err := client.ThisMac(ctx); err == nil {
+		labels = append(labels, fmt.Sprintf("%s — %s, %s", m.Name, m.Model, deviceOS(m)))
+		dests = append(dests, fromMac(m, false))
 	}
 	if len(dests) == 0 {
 		return Destination{}, fmt.Errorf("no simulators or devices available")

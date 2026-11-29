@@ -39,6 +39,13 @@ var buildHints = []hint{
 		[]string{"unable to find a device matching", "unable to find a destination matching"},
 		"Run `runway simulators` or `runway devices` to see the available destinations.",
 	},
+	{
+		// Xcode 27.2, for a destination of platform=macOS when the scheme
+		// doesn't support macOS: "My Mac’s macOS platform doesn’t match
+		// MyApp.app’s supported platforms."
+		[]string{"macos platform doesn’t match", "macos platform doesn't match"},
+		"The scheme doesn't build a macOS app. For an iOS app with Mac Catalyst turned on, use --mac catalyst.",
+	},
 }
 
 // maxLine bounds the bytes kept for one unfinished line.

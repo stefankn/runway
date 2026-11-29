@@ -194,6 +194,57 @@ Checked 2026-11-08 on an iOS 27.2 simulator:
   and `runway run --sim --logs` stop their `log` process on Ctrl-C and when
   the app exits by itself (`pgrep -fl "^log stream"` finds nothing afterwards).
 
+## This Mac ("My Mac")
+
+Checked 2026-11-29 on macOS 27.2.1 with Xcode 27.2, with a SwiftUI sample app
+built natively and with Mac Catalyst.
+
+- `system_profiler -json SPHardwareDataType SPSoftwareDataType` writes JSON
+  to stdout. runway reads `SPHardwareDataType[0].provisioning_UDID`,
+  `machine_name` ("MacBook Pro"), `machine_model` (fallback) and
+  `SPSoftwareDataType[0].os_version` ("macOS 27.2.1 (26B131)"). The fixture
+  `testdata/system_profiler/hardware-software.json` is scrubbed of the
+  serial number, UUIDs and names.
+- `provisioning_UDID` is the `id` that `xcodebuild -showdestinations` lists
+  for "My Mac". `-destination 'platform=macOS,id=<UDID>'` builds a native
+  app, and `'platform=macOS,variant=Mac Catalyst,id=<UDID>'` a Mac Catalyst
+  build. `arch` isn't needed: for a scheme that doesn't support macOS,
+  `-showdestinations` lists My Mac as `arch:arm64e`, so a hard-coded
+  `arch=arm64` would be wrong there anyway.
+- A scheme that supports both a native and a Catalyst build is ambiguous
+  with `platform=macOS,id=…` alone (xcodebuild picks one), so runway always
+  passes `variant=Mac Catalyst` for Catalyst.
+- `SUPPORTS_MACCATALYST=YES` on the command line doesn't change which
+  destinations xcodebuild accepts; it has to be set in the project.
+- An iOS-only scheme with a macOS destination fails with exit 70 and
+  `My Mac’s macOS platform doesn’t match MyApp.app’s supported platforms`
+  (curly apostrophes), which `hints.go` matches.
+- `-showBuildSettings -json` for a Mac build: `TARGET_BUILD_DIR` is
+  `<derived data>/Build/Products/Debug` (native) or `…/Debug-maccatalyst`;
+  `EXECUTABLE_PATH` is `MyApp.app/Contents/MacOS/MyApp`, relative to
+  `TARGET_BUILD_DIR`. `PLATFORM_NAME` is `macosx` for **both** native and
+  Catalyst builds.
+- With stdout on a pipe, Swift `print()` output is block-buffered and only
+  arrives when the buffer fills or the app exits. `NSUnbufferedIO=YES` in the
+  environment (Xcode sets it) makes Foundation turn the buffering off, so
+  lines arrive as they are printed (checked with a Foundation command-line
+  binary). runway sets it in `MacLaunch` and needs no pty.
+
+Checked 2026-11-29 outside a sandbox with the sample app, native and Mac
+Catalyst (an app can't be launched from inside one:
+`sandbox_extension_issue_file_to_process … Operation not permitted`, and
+`log` refuses with "Cannot run while sandboxed"):
+
+- [x] One SIGINT to the app's process group quits a SwiftUI/AppKit app, and
+  `exit(3)` reaches runway as status 3.
+- [x] The app shows its window and comes to the front when its executable
+  is started directly.
+- [x] `pgrep -f '^<executable path>( |$)'` finds a running copy, and
+  `kill -TERM` quits it.
+- [x] Host `log stream --style ndjson --predicate …` and `log show --last`
+  work without root, and `pgrep -f '^log stream .*runway-<marker>'` finds the
+  host `log` process.
+
 ## Device logs
 
 See [device-logs.md](device-logs.md): devicectl can't stream device logs.
