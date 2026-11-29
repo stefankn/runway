@@ -19,7 +19,7 @@ func newBuildCommand(opts *options) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "build [flags] [-- xcodebuild arguments]",
-		Short: "Build the app for a simulator or device",
+		Short: "Build the app for a simulator, device or this Mac",
 		Long: `Build the app with xcodebuild, streaming its output. If xcbeautify is installed,
 the output is piped through it (use --raw to see xcodebuild's own output).
 
@@ -27,7 +27,8 @@ Everything after -- is passed to xcodebuild unchanged.`,
 		Example: `  runway build --sim
   runway build --sim "iPhone 18 Pro"
   runway build --device --team ABCDE12345
-  runway build -- -showBuildTimingSummary`,
+  runway build --mac
+  runway build ---showBuildTimingSummary`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := opts.resolveTarget(cmd, args, &pf, &df)

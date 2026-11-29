@@ -37,9 +37,10 @@ type options struct {
 	verbose bool
 
 	// Test hooks.
-	testRunner xcode.Runner // replaces the real runner
-	testPicker ui.Picker    // replaces the interactive picker
-	workDir    string       // replaces the process working directory
+	testRunner  xcode.Runner // replaces the real runner
+	testPicker  ui.Picker    // replaces the interactive picker
+	testConfirm ui.Confirm   // replaces the interactive yes/no prompt
+	workDir     string       // replaces the process working directory
 }
 
 // cwd returns the directory runway works in.
@@ -60,6 +61,18 @@ func (o *options) picker(cmd *cobra.Command) ui.Picker {
 		return nil
 	}
 	return ui.HuhPicker(cmd.InOrStdin(), cmd.ErrOrStderr())
+}
+
+// confirm returns the interactive yes/no prompt, or nil when runway can't
+// prompt (stdin or stderr is not a terminal).
+func (o *options) confirm(cmd *cobra.Command) ui.Confirm {
+	if o.testConfirm != nil {
+		return o.testConfirm
+	}
+	if !ui.Interactive(cmd.InOrStdin(), cmd.ErrOrStderr()) {
+		return nil
+	}
+	return ui.HuhConfirm(cmd.InOrStdin(), cmd.ErrOrStderr())
 }
 
 // runner returns the Runner subcommands use to call Apple's tools.
@@ -84,9 +97,10 @@ func NewRootCommand(info BuildInfo) *cobra.Command {
 func newRootCommand(info BuildInfo, opts *options) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "runway",
-		Short: "Build, run and stream logs for Xcode apps from the terminal",
+		Short: "Build, run, stream logs and take screenshots of Xcode apps from the terminal",
 		Long: `runway does from the terminal what Xcode's toolbar does: build, run with
-live console output, stream logs, and list devices and simulators.
+live console output, stream logs, take simulator screenshots, and list
+devices and simulators, for iOS-family apps and for macOS apps on this Mac.
 
 It is a thin layer over xcodebuild, simctl and devicectl. Use --verbose to
 see every underlying command.`,
@@ -99,6 +113,7 @@ see every underlying command.`,
 
 	root.AddCommand(
 		newBuildCommand(opts),
+		newCleanCommand(opts),
 		newConfigCommand(opts),
 		newDevicesCommand(opts),
 		newInitCommand(opts),

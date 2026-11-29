@@ -31,7 +31,7 @@ This also installs shell completions for zsh, bash and fish. Update with `brew u
 
 Homebrew has an unrelated package that is also called `runway`, so always use the full name `stefankn/tap/runway` to install, and don't install both.
 
-From source, with Go 1.27 or later:
+From source, with Go 1.27.1 or later:
 
 ```sh
 go install github.com/stefankn/runway/cmd/runway@latest
@@ -59,6 +59,7 @@ runway run --sim "iPhone 18 Pro"
 | `runway build` | Build the app for a simulator, device or this Mac |
 | `runway simulators` | List available simulators |
 | `runway devices` | List this Mac and connected, paired physical devices |
+| `runway clean` | Delete unused simulators and simulator runtimes to free disk space |
 | `runway init` | Write a `.runway.toml` for the project in this folder |
 | `runway config` | Show the settings runway would use and where each one comes from |
 | `runway skill` | Print or install the Agent Skill that teaches AI coding agents to use runway |
@@ -69,7 +70,7 @@ Run `runway <command> --help` to see all flags and examples.
 
 ### Choosing a destination
 
-`build`, `run` and `logs` accept:
+`build`, `run` and `logs` accept the flags below. `screenshot` accepts `--sim` only.
 
 - `--sim [name|UDID]`: a simulator. With no value, runway uses the configured default, or else an iPhone on the newest iOS runtime.
 - `--device [name|UDID]`: a physical device. With no value, runway uses the first connected device, preferring a wired connection over the network.
@@ -107,6 +108,7 @@ On the Mac (`--mac`), runway starts the built app's executable directly, as Xcod
 runway logs                              # the booted simulator, filtered to the app's subsystem
 runway logs --level info --category network
 runway logs --all                        # everything, with process names
+runway logs --process MyWidget           # only one process
 runway logs --predicate 'messageType == error'
 runway logs --last 10m                   # recent messages instead of a live stream
 runway logs --mac                        # this Mac (also with --last)
@@ -114,7 +116,7 @@ runway logs --device --last 5m           # devices can only show recent messages
 runway logs --archive device.logarchive  # a log archive collected earlier
 ```
 
-By default `logs` shows messages whose subsystem is `log_subsystem` from the configuration, or else the app's bundle ID. Without `--sim` or `--device` it uses the booted simulator when exactly one is booted. `--json` prints the log tool's NDJSON unchanged.
+By default `logs` shows messages whose subsystem is `log_subsystem` from the configuration, or else the app's bundle ID. Without `--sim` or `--device` it uses the booted simulator when exactly one is booted. `--level` sets the lowest level shown (`default`, `info` or `debug`, the default, which shows everything), and `--category` and `--process` narrow the output further. `--process` can't be combined with `--all` or `--predicate`. `--json` prints the log tool's NDJSON unchanged.
 
 Physical devices can't stream their log to the command line. For live messages from a device, use `runway run --device --logs`. For recent ones, `logs --device --last 5m` uses `log collect`, which needs root for a device: runway prints the `sudo log collect` command to run, and you can then read the result with `runway logs --archive`. Details are in [docs/device-logs.md](docs/device-logs.md).
 
@@ -136,7 +138,7 @@ runway screenshot                                   # the booted simulator
 runway screenshot --sim "iPhone 18 Pro" -o shots/home.png
 ```
 
-Saves a screenshot of a booted simulator and prints the file's path. Without `-o`, the file is `screenshot-<date>-<time>.png` in the current folder. The extension picks the format: `.png`, `.jpg`, `.tiff`, `.bmp` or `.gif`. Physical devices and the Mac aren't supported.
+Saves a screenshot of a booted simulator and prints the file's path. Without `--sim`, runway uses the configured simulator, or else the booted one if exactly one is booted. Without `-o`, the file is `screenshot-<date>-<time>.png` in the current folder. The extension picks the format: `.png`, `.jpg`, `.tiff`, `.bmp` or `.gif`. Physical devices and the Mac aren't supported.
 
 ### simulators and devices
 
@@ -147,6 +149,33 @@ runway devices --all       # include unpaired and unavailable devices
 ```
 
 Both commands accept `--json`, which prints runway's own JSON instead of a table. The UDIDs they print work with `--sim`, `--device` and `xcodebuild -destination`. `devices` lists this Mac first, as "My Mac" with connection `local`. Choose it with `--mac`, not `--device`.
+
+### clean
+
+```sh
+runway clean                    # list what it would delete, then ask
+runway clean --dry-run          # only list
+runway clean --older-than 30d   # treat simulators unused for 30 days as stale (default 90d)
+runway clean --no-runtimes      # keep all runtimes, only delete simulators
+runway clean --yes              # delete without asking, e.g. in a script
+```
+
+Simulator runtimes take 4 to 8 GB each, and simulators a few GB more. `clean` lists what it would delete, with each item's size, when it was last used and why it can go, and asks before it deletes anything:
+
+```
+KIND     NAME                              SIZE    LAST USED   REASON
+runtime  iOS 27.0 (24A434)                 8.1 GB  2026-09-23  replaced by iOS 27.2
+runtime  iOS 27.2 (24B91016s, iPhone19-4)  8.3 GB  never       device-specific, never used
+runtime  tvOS 27.0 (24J360)                3.7 GB  2026-10-26  replaced by tvOS 27.2
+
+Total: 20 GB in 3 runtimes
+```
+
+It deletes simulators that are unavailable because their runtime is gone, simulators not used for `--older-than`, runtimes replaced by a newer version or build, device-specific runtimes not used for `--older-than`, and unusable runtimes. Never-used simulators only go together with their runtime, so the default simulators Xcode creates stay.
+
+It never deletes a booted simulator, a runtime that a remaining simulator uses, the runtime builds the selected Xcode uses, or the newest runtime of each platform. Deleted runtimes can be downloaded again in Xcode (Settings › Components) or with `xcodebuild -downloadPlatform`.
+
+Without a terminal, `clean` only lists unless you pass `--yes`. `--json` prints the list as JSON.
 
 ## AI coding agents
 
@@ -182,11 +211,13 @@ derived_data  = ".build/runway"       # the default; relative to the file
 log_subsystem = "com.example.MyApp"   # for logs and run --logs; defaults to the bundle ID
 ```
 
-Run `runway config` to see the resolved value of each setting and where it came from. If you use the default derived data folder, add `.build/` to your `.gitignore`.
+Run `runway config` to see the resolved value of each setting and where it came from (`--json` for JSON, `--no-detect` to skip running `xcodebuild -list`). `runway init --force` overwrites an existing `.runway.toml`. If you use the default derived data folder, add `.build/` to your `.gitignore`.
 
 ## Troubleshooting
 
 Add `-v` / `--verbose` to any command to print every underlying `xcodebuild`, `simctl` or `devicectl` command before it runs. The commands are quoted, so you can copy one and run it yourself.
+
+Colour is on only in a terminal. Set `NO_COLOR` (or `TERM=dumb`) to turn it off there too.
 
 runway exits with the status of the failed tool, or of the app when it stops during `run`. After Ctrl-C it exits with 130.
 
