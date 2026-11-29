@@ -1,0 +1,42 @@
+{
+  "devices" : {
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-0" : [
+
+    ],
+    "com.apple.CoreSimulator.SimRuntime.tvOS-27-0" : [
+
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2" : [
+      {
+        "dataPath" : "\/Users\/tester\/Library\/Developer\/CoreSimulator\/Devices\/00000000-0000-4000-8000-000000000101\/data",
+        "dataPathSize" : 3006451712,
+        "logPath" : "\/Users\/tester\/Library\/Logs\/CoreSimulator\/00000000-0000-4000-8000-000000000101",
+        "udid" : "00000000-0000-4000-8000-000000000101",
+        "lastUsedAt" : "2026-11-29T09:06:30Z",
+        "isAvailable" : true,
+        "logPathSize" : 589824,
+        "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+        "state" : "Shutdown",
+        "name" : "iPhone 17"
+      },
+      {
+        "dataPath" : "\/Users\/tester\/Library\/Developer\/CoreSimulator\/Devices\/00000000-0000-4000-8000-000000000102\/data",
+        "dataPathSize" : 2639507456,
+        "logPath" : "\/Users\/tester\/Library\/Logs\/CoreSimulator\/00000000-0000-4000-8000-000000000102",
+        "udid" : "00000000-0000-4000-8000-000000000102",
+        "lastUsedAt" : "2026-11-07T13:14:02Z",
+        "isAvailable" : true,
+        "logPathSize" : 245760,
+        "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPad-mini-A20-Pro",
+        "state" : "Shutdown",
+        "name" : "iPad mini (A20 Pro)"
+      }
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4" : [
+
+    ],
+    "com.apple.CoreSimulator.SimRuntime.tvOS-27-2" : [
+
+    ]
+  }
+}

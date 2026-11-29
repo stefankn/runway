@@ -82,6 +82,10 @@ runway devices --json               # this Mac ("My Mac") and connected, paired 
 
 Pass a name or UDID to `--sim` / `--device` (`--sim "iPhone 18 Pro"`). The "My Mac" row of `runway devices` is chosen with `--mac`, never `--device`. Names match exactly, then ignoring case, then as a unique prefix. If runway prints a list of candidates instead of running, pick one and pass its UDID. Don't guess a different name.
 
+## Freeing disk space
+
+`runway clean --dry-run` lists unused simulators and simulator runtimes and how much space deleting them frees. Show the list to the user. Run `runway clean --yes` only when the user asks you to delete them: it can't be undone, and runtimes take a long time to download again.
+
 ## Troubleshooting
 
 - Add `-v` to print every underlying `xcodebuild` / `simctl` / `devicectl` command, ready to run by hand.

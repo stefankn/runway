@@ -114,6 +114,41 @@ stale simulators that `simctl` no longer has. Deleting unavailable simulators
 (`xcrun simctl delete unavailable`) and restarting the Mac brought the two
 lists back in sync.
 
+## Simulator and runtime clean-up (`runway clean`)
+
+Checked 2026-11-29 with Xcode 27.2 (fixtures in `testdata/simctl/`:
+`devices-all.json`, `runtimes-inventory.json`, `runtime-list.json`,
+`runtime-match.json`, captured together):
+
+- `simctl list devices -j` (without `available`) also lists unavailable
+  simulators (`isAvailable: false`, with `availabilityError`). Each simulator
+  has `lastUsedAt` (RFC 3339; missing if never booted), `dataPathSize` and
+  `logPathSize` in bytes.
+- `simctl runtime list -j` lists the runtime **disk images**, keyed by image
+  UUID: `identifier` (the same UUID), `runtimeIdentifier`, `version`, `build`,
+  `sizeBytes`, `deletable`, `state` (`Ready`). Two images can have the same
+  `runtimeIdentifier` (different builds of one version). Simulators belong to
+  a runtime identifier, not to an image.
+- `simctl list runtimes -j` has `lastUsage: {"arm64": "<RFC 3339>"}` per
+  runtime identifier; `0001-01-01T00:00:00Z` means never used.
+- `simctl runtime match list -j`, keyed by SDK (`iphoneos27.2`, …), gives
+  `chosenRuntimeBuild`, the runtime build Xcode uses for that SDK. It isn't
+  always installed: tvOS chose `24K122` while the installed tvOS 27.2 image is
+  `24K150`. runway therefore also protects the newest general-purpose runtime
+  of each platform.
+- Device-specific runtimes have a suffix after the version, e.g.
+  `com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4` (8.3 GB, supporting
+  one device type). `list runtimes` names it just "iOS 27.2".
+- `simctl runtime delete <image UUID>` shuts down booted simulators on the
+  runtime first. `--dry-run` prints e.g. `Would delete P: <UUID> iOS (27.0 -
+  24A434) (Ready)` and exits 0, without sudo. `--notUsedSinceDays`,
+  `--unusable` and `--outdated` exist, but runway picks images itself so the
+  list it shows is exactly what it deletes. A real `runway clean`
+  (2026-11-29) deleted three runtime images (iOS 27.0, tvOS 27.0 and the
+  device-specific iOS 27.2 one) as the normal user, without sudo, and left
+  the protected iOS 27.2 and tvOS 27.2 images in place.
+- `simctl delete <udid>…` deletes several simulators in one call.
+
 ## Simulator boot
 
 `simctl bootstatus <udid> -b` boots the simulator if needed and waits until it

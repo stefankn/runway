@@ -81,3 +81,20 @@ func TestIsTerminal(t *testing.T) {
 		t.Error("regular file reported as terminal")
 	}
 }
+
+func TestFormatBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		0:           "0 bytes",
+		999:         "999 bytes",
+		1000:        "1.0 kB",
+		589824:      "590 kB",
+		999_600:     "1.0 MB",
+		9_960_000:   "10 MB",
+		8067000161:  "8.1 GB",
+		20122000000: "20 GB",
+	} {
+		if got := FormatBytes(n); got != want {
+			t.Errorf("FormatBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

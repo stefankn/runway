@@ -46,3 +46,28 @@ func HuhPicker(in io.Reader, out io.Writer) Picker {
 		return choice, nil
 	}
 }
+
+// Confirm asks the user a yes/no question. The answer defaults to no.
+type Confirm func(title string) (bool, error)
+
+// HuhConfirm returns a Confirm that draws on out (stderr), like HuhPicker.
+// Esc and Ctrl-C return ErrCancelled.
+func HuhConfirm(in io.Reader, out io.Writer) Confirm {
+	return func(title string) (bool, error) {
+		yes := false
+		form := huh.NewForm(huh.NewGroup(
+			huh.NewConfirm().Title(title).Affirmative("Delete").Negative("Cancel").Value(&yes),
+		)).
+			WithInput(in).
+			WithOutput(out).
+			WithShowHelp(true).
+			WithAccessible(os.Getenv("ACCESSIBLE") != "")
+		if err := form.Run(); err != nil {
+			if errors.Is(err, huh.ErrUserAborted) {
+				return false, ErrCancelled
+			}
+			return false, err
+		}
+		return yes, nil
+	}
+}

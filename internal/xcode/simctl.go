@@ -24,13 +24,16 @@ func (c *Client) ListSimulators(ctx context.Context) ([]Simulator, error) {
 	return parseSimulators(devices, runtimes)
 }
 
-// Output of `simctl list devices available -j`. Only the fields runway uses.
+// Output of `simctl list devices [available] -j`. Only the fields runway uses.
 type rawSimDevices struct {
 	Devices map[string][]struct {
-		UDID        string `json:"udid"`
-		Name        string `json:"name"`
-		State       string `json:"state"`
-		IsAvailable bool   `json:"isAvailable"`
+		UDID         string `json:"udid"`
+		Name         string `json:"name"`
+		State        string `json:"state"`
+		IsAvailable  bool   `json:"isAvailable"`
+		LastUsedAt   string `json:"lastUsedAt"`
+		DataPathSize int64  `json:"dataPathSize"`
+		LogPathSize  int64  `json:"logPathSize"`
 	} `json:"devices"`
 }
 
@@ -44,6 +47,9 @@ type rawRuntime struct {
 	Name       string `json:"name"`
 	Platform   string `json:"platform"`
 	Version    string `json:"version"`
+	// LastUsage maps an architecture to an RFC 3339 time;
+	// "0001-01-01T00:00:00Z" means never.
+	LastUsage map[string]string `json:"lastUsage"`
 }
 
 func parseSimulators(devicesJSON, runtimesJSON []byte) ([]Simulator, error) {
@@ -90,22 +96,43 @@ func parseSimulators(devicesJSON, runtimesJSON []byte) ([]Simulator, error) {
 // the runtime itself.
 func runtimeFromID(id string) rawRuntime {
 	rt := rawRuntime{Identifier: id, Name: id}
-	_, suffix, ok := strings.Cut(id, "SimRuntime.")
-	if !ok {
+	parts := splitRuntimeID(id)
+	if parts.platform == "" {
 		return rt
 	}
-	parts := strings.Split(suffix, "-")
-	var version []string
-	for _, p := range parts[1:] {
-		if _, err := strconv.Atoi(p); err != nil {
-			break
-		}
-		version = append(version, p)
-	}
-	rt.Platform = normalizePlatform(parts[0])
-	rt.Version = strings.Join(version, ".")
+	rt.Platform = parts.platform
+	rt.Version = parts.version
 	rt.Name = strings.TrimSpace(rt.Platform + " " + rt.Version)
 	return rt
+}
+
+type runtimeIDParts struct {
+	platform string // public name: "iOS", "visionOS", …
+	version  string // "27.2"
+	variant  string // device-specific runtimes, e.g. "iPhone19-4"; empty otherwise
+}
+
+// splitRuntimeID splits "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"
+// into its platform, version and device variant. It returns zero parts for an
+// identifier in another form.
+func splitRuntimeID(id string) runtimeIDParts {
+	_, suffix, ok := strings.Cut(id, "SimRuntime.")
+	if !ok {
+		return runtimeIDParts{}
+	}
+	parts := strings.Split(suffix, "-")
+	n := 1
+	for n < len(parts) {
+		if _, err := strconv.Atoi(parts[n]); err != nil {
+			break
+		}
+		n++
+	}
+	return runtimeIDParts{
+		platform: normalizePlatform(parts[0]),
+		version:  strings.Join(parts[1:n], "."),
+		variant:  strings.Join(parts[n:], "-"),
+	}
 }
 
 // normalizePlatform maps Apple's internal platform names to the public ones.
